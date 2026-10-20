@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -42,10 +43,12 @@ type CaoDispatcher struct {
 	ServerURL       string
 	HTTPClient      *http.Client
 	CheckTmuxPrompt func(ctx context.Context, sessionName string) (ready bool, exists bool)
-	LauncherFunc    func(ctx context.Context, agent CollaboratorConfig) error
-	CLISendFunc     func(ctx context.Context, session, instruction, workspace string) (string, error)
-	agents          []CollaboratorConfig
-	mu              sync.RWMutex
+	// CheckTmuxActivity 直接從 tmux 畫面判斷 Agent 是否正在執行，優先於 CAO 回報的狀態
+	CheckTmuxActivity func(ctx context.Context, sessionName string) bool
+	LauncherFunc      func(ctx context.Context, agent CollaboratorConfig) error
+	CLISendFunc       func(ctx context.Context, session, instruction, workspace string) (string, error)
+	agents            []CollaboratorConfig
+	mu                sync.RWMutex
 }
 
 func formatSessionName(name string) string {
@@ -68,12 +71,13 @@ func NewCaoDispatcher(caoBinPath, sessionName, serverURL string) *CaoDispatcher 
 		serverURL = "http://localhost:9889"
 	}
 	return &CaoDispatcher{
-		Mode:            ModeMultiSession,
-		CaoBinPath:      caoBinPath,
-		SessionName:     sessionName,
-		ServerURL:       strings.TrimSuffix(serverURL, "/"),
-		HTTPClient:      &http.Client{Timeout: 10 * time.Second},
-		CheckTmuxPrompt: isTmuxPromptReady,
+		Mode:              ModeMultiSession,
+		CaoBinPath:        caoBinPath,
+		SessionName:       sessionName,
+		ServerURL:         strings.TrimSuffix(serverURL, "/"),
+		HTTPClient:        &http.Client{Timeout: 10 * time.Second},
+		CheckTmuxPrompt:   isTmuxPromptReady,
+		CheckTmuxActivity: isTmuxPaneWorking,
 	}
 }
 
@@ -468,6 +472,37 @@ func isTmuxPromptReady(ctx context.Context, sessionName string) (bool, bool) {
 	return false, true
 }
 
+// spinnerLinePattern 比對 Claude Code 執行中的 spinner，例如「· Composing… 5」；完成後的「✻ Churned for 1m 35s」不含「…」因此不會命中
+var spinnerLinePattern = regexp.MustCompile(`^[✶✢✽✻✳·*]\s+\S+…`)
+
+// paneShowsActivity 檢查畫面底部是否有執行中的 spinner (Claude Code) 或「esc to interrupt」提示 (Codex)
+func paneShowsActivity(pane string) bool {
+	lines := strings.Split(pane, "\n")
+	checked := 0
+	for i := len(lines) - 1; i >= 0 && checked < 15; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		checked++
+		if strings.Contains(line, "esc to interrupt") || spinnerLinePattern.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTmuxPaneWorking(ctx context.Context, sessionName string) bool {
+	if sessionName == "" {
+		return false
+	}
+	out, err := exec.CommandContext(ctx, "tmux", "capture-pane", "-p", "-t", sessionName).CombinedOutput()
+	if err != nil {
+		return false
+	}
+	return paneShowsActivity(string(out))
+}
+
 func (c *CaoDispatcher) dispatchViaCLI(ctx context.Context, input DispatchTaskInput) error {
 	targetSession := c.getTargetSessionName(ctx, input.CaoSessionName)
 	finalInstruction := input.Instruction
@@ -513,6 +548,10 @@ func (c *CaoDispatcher) dispatchViaCLI(ctx context.Context, input DispatchTaskIn
 }
 
 func (c *CaoDispatcher) IsBusy(ctx context.Context, sessionName string) (bool, error) {
+	// CAO 對 Claude Code 的狀態判斷可能在執行中回報 completed (畫面上仍留著上一輪的完成摘要)，導致任務被送進忙碌中的 Session
+	if c.CheckTmuxActivity != nil && c.CheckTmuxActivity(ctx, c.getTargetSessionName(ctx, sessionName)) {
+		return true, nil
+	}
 	if c.ServerURL != "" {
 		busy, err := c.isBusyViaHTTP(ctx, sessionName)
 		if err == nil {

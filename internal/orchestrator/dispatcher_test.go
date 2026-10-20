@@ -320,3 +320,51 @@ func TestSessionListed(t *testing.T) {
 		t.Error("已列出的 Session 應被視為已啟動")
 	}
 }
+
+func TestPaneShowsActivity(t *testing.T) {
+	footer := "────────\n❯ \n────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents\n"
+	cases := []struct {
+		name string
+		pane string
+		want bool
+	}{
+		{"claude 執行中", "● 先看程式\n\n· Composing… 5\n" + footer, true},
+		{"claude 執行中且留有上一輪完成摘要", "✻ Churned for 1m 35s · done 8:27 AM\n● 開始評審\n✢ Pondering… (12s)\n" + footer, true},
+		{"claude 已完成", "● 已發布審查回應\n✻ Churned for 1m 35s · done 8:27 AM\n" + footer, false},
+		{"codex 執行中", "• Working (5s • esc to interrupt)\n› \n  100% context left\n", true},
+		{"codex 閒置", "› \n  100% context left\n", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := paneShowsActivity(tc.pane); got != tc.want {
+				t.Errorf("期望 %v，但得到 %v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestCaoDispatcher_IsBusyTrustsTmuxActivityOverCaoStatus(t *testing.T) {
+	// CAO 回報 completed，但 tmux 畫面顯示仍在執行，必須判定為忙碌，避免任務被送進執行中的 Session
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"session":{"id":"cao-gitlab-reviewer-1"},"terminals":[{"id":"t1","status":"completed"}]}`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewCaoDispatcher("invalid-cli-path", "cao-main", server.URL)
+	dispatcher.CheckTmuxPrompt = nil
+	var checked string
+	dispatcher.CheckTmuxActivity = func(ctx context.Context, sessionName string) bool {
+		checked = sessionName
+		return true
+	}
+	busy, err := dispatcher.IsBusy(context.Background(), "cao-gitlab-reviewer-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !busy {
+		t.Errorf("期望 tmux 顯示執行中時判定為忙碌，但得到閒置")
+	}
+	if checked != "cao-gitlab-reviewer-1" {
+		t.Errorf("期望檢查 cao-gitlab-reviewer-1 的畫面，但檢查了 %q", checked)
+	}
+}
