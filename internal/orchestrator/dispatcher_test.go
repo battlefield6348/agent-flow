@@ -261,6 +261,25 @@ func TestCaoDispatcher_IsBusyChecksRequestedSession(t *testing.T) {
 	}
 }
 
+func TestCaoDispatcher_IsBusyWhileWorkerTerminalsExist(t *testing.T) {
+	// Supervisor 已閒置等待 worker 回報，worker terminal 仍在時不得派發新任務
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"session":{"id":"cao-gitlab-reviewer-1"},"terminals":[{"id":"sup","status":"idle"},{"id":"w1","status":"completed"}]}`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewCaoDispatcher("invalid-cli-path", "cao-main", server.URL)
+	dispatcher.CheckTmuxPrompt = func(ctx context.Context, sessionName string) (bool, bool) { return true, true }
+	dispatcher.CheckTmuxActivity = nil
+	busy, err := dispatcher.IsBusy(context.Background(), "cao-gitlab-reviewer-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !busy {
+		t.Errorf("期望仍有 worker terminal 時判定為忙碌，但得到閒置")
+	}
+}
+
 func TestCaoDispatcher_EnsureSessionsLaunchesReplicas(t *testing.T) {
 	dispatcher := NewCaoDispatcher("true", "cao-main", "")
 	var launched []string

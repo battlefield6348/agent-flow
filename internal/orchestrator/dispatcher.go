@@ -593,6 +593,10 @@ func (c *CaoDispatcher) isBusyViaHTTP(ctx context.Context, requestedSession stri
 			var detail caoSessionDetail
 			if err := json.NewDecoder(resp.Body).Decode(&detail); err == nil {
 				_ = resp.Body.Close()
+				// Supervisor 以 assign 派出 worker 後會結束回合等待回報，畫面看似閒置；worker terminal 被刪除前都視為審查進行中
+				if len(detail.Terminals) > 1 {
+					return true, nil
+				}
 				for _, term := range detail.Terminals {
 					if isStatusBusy(term.Status) {
 						if c.CheckTmuxPrompt != nil {
