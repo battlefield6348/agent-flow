@@ -25,6 +25,8 @@ type CollaboratorConfig struct {
 	CaoAgentProfile string `yaml:"cao_agent_profile" json:"cao_agent_profile"`
 	CaoProvider     string `yaml:"cao_provider" json:"cao_provider"`
 	PromptSuffix    string `yaml:"prompt_suffix" json:"prompt_suffix"`
+	// ReviewWorkers 為交叉審查要派出的 Reviewer Worker Profile；空白時由 Session 自行單獨審查
+	ReviewWorkers []string `yaml:"review_workers" json:"review_workers"`
 }
 
 // EffectiveRole 未設定 role 時沿用 id，讓既有以 id: reviewer / coder 區分角色的設定檔不需修改

@@ -22,6 +22,10 @@ agents:
     cao_session_name: "gitlab-reviewer"         # 自訂要建立/對接的 CAO Session 名稱
     cao_agent_profile: "review_supervisor"      # 自訂 CAO Agent Profile (如 review_supervisor, developer)
     cao_provider: "kiro_cli"                    # 自訂 AI Provider (如 codex, kiro_cli, claude_code)
+    # 交叉審查要派的 Reviewer Worker Profile (需搭配 gitlab-review-supervisor)，不設定時由 Session 單獨審查
+    # review_workers:
+    #   - "gitlab-review-worker-claude"
+    #   - "gitlab-review-worker-codex"
 
   - id: "coder"
     role: "coder"                               # coder 共用本機 Repo，固定只會建立 1 個 Session

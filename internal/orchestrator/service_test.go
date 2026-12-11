@@ -551,5 +551,25 @@ func TestOrchestratorService_SessionPool(t *testing.T) {
 		if task.AgentID != "reviewer-b" || task.CaoSessionName != "cao-gitlab-reviewer-b" {
 			t.Errorf("派發目標不符: %+v", task)
 		}
+		if strings.Contains(task.Instruction, "交叉審查") {
+			t.Errorf("未設定 review_workers 時不應要求交叉審查，但得到: %s", task.Instruction)
+		}
+	})
+
+	t.Run("設定 review_workers 時指令列出要派的 Reviewer", func(t *testing.T) {
+		gl := &MockGitLabRepository{Todos: []Todo{mrTodo(1, 101)}}
+		dispatcher := &MockTaskDispatcher{}
+		service := NewOrchestratorService(gl, &MockWorkspaceRepository{}, dispatcher)
+
+		col := CollaboratorConfig{ID: "reviewer", Role: RoleReviewer, ReviewWorkers: []string{"gitlab-review-worker-claude", "gitlab-review-worker-codex"}}
+		if err := service.ScanAndAssign(context.Background(), col, gl, nil, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(dispatcher.DispatchedTasks) != 1 {
+			t.Fatalf("期望派發 1 個任務，但得到 %d 個", len(dispatcher.DispatchedTasks))
+		}
+		if got := dispatcher.DispatchedTasks[0].Instruction; !strings.Contains(got, "gitlab-review-worker-claude、gitlab-review-worker-codex") {
+			t.Errorf("指令應列出 review_workers，但得到: %s", got)
+		}
 	})
 }

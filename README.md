@@ -150,6 +150,22 @@ agents:
 - `replicas` 未設定或為 1 時沿用原本的 Session 名稱，既有部署不受影響。
 - 每個 Session 都是一個獨立的 AI CLI 進程，請依 Provider 的 Rate Limit 與費用調整數量，建議從 2 ~ 3 開始。
 
+### 4. 多模型交叉審查 (review_workers)
+
+Reviewer 使用 `gitlab-review-supervisor` Profile 並設定 `review_workers` 後，每個 MR 會同時派給清單中的 Reviewer 各自審查，再由 Supervisor 合併、逐條驗證後發布：
+
+```yaml
+    cao_agent_profile: "gitlab-review-supervisor"
+    review_workers:
+      - "gitlab-review-worker-claude"
+      - "gitlab-review-worker-codex"
+```
+
+- 清單中的名稱對應 `~/.aws/cli-agent-orchestrator/agent-store/<名稱>.md`，使用哪個 AI 由該檔的 `provider` 決定；Supervisor 只會派清單上的 Reviewer。
+- P0、P1 只要 1 位 Reviewer 提出且驗證成立就發布；P2、P3 需至少 2 位提出才發布。
+- 未設定 `review_workers` 時由 Session 單獨審查。
+- 每多一位 Reviewer，Token 用量與費用約多一份。
+
 ---
 
 ## 🚀 快速啟動

@@ -223,6 +223,9 @@ func (s *OrchestratorService) ScanAndAssign(ctx context.Context, col Collaborato
 			var instruction string
 			if role == RoleReviewer {
 				instruction = fmt.Sprintf("請開始評審 Merge Request %d。網址為：%s", mr.IID, mr.WebURL)
+				if len(col.ReviewWorkers) > 0 {
+					instruction += fmt.Sprintf("。交叉審查請派出以下 Reviewer：%s", strings.Join(col.ReviewWorkers, "、"))
+				}
 			} else if isCiRepairTask {
 				instruction = fmt.Sprintf("CI 建置/測試失敗 (Pipeline 狀態: %s)，請檢查 CI 錯誤日誌並於同一個 Merge Request 分支完成修正，完成後發表以「## 修正回覆」開頭的留言。Merge Request %d。網址為：%s", latestStatus, mr.IID, mr.WebURL)
 			} else {
